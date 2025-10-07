@@ -662,17 +662,54 @@ namespace GitHub.Runner.Listener
                                     {
                                         var creds = credMgr.LoadCredentials(allowAuthUrlV2: false);
                                         var actionsRunServer = HostContext.CreateService<IActionsRunServer>();
+
+                                        // ADD TIMING: Connection start
+                                        var connectStartTime = DateTime.UtcNow;
+                                        Trace.Info($"[TIMING] Connecting to Actions Run Server at {settings.ServerUrl} - Start: {connectStartTime:O}");
+
                                         await actionsRunServer.ConnectAsync(new Uri(settings.ServerUrl), creds);
+
+                                        var connectEndTime = DateTime.UtcNow;
+                                        var connectDuration = (connectEndTime - connectStartTime).TotalMilliseconds;
+                                        Trace.Info($"[TIMING] Connected to Actions Run Server - End: {connectEndTime:O}, Duration: {connectDuration}ms");
+
+                                        // ADD TIMING: Job acquisition start
+                                        var acquireStartTime = DateTime.UtcNow;
+                                        Trace.Info($"[TIMING] Acquiring job message {messageRef.RunnerRequestId} - Start: {acquireStartTime:O}");
+
                                         jobRequestMessage = await actionsRunServer.GetJobMessageAsync(messageRef.RunnerRequestId, messageQueueLoopTokenSource.Token);
+
+                                        var acquireEndTime = DateTime.UtcNow;
+                                        var acquireDuration = (acquireEndTime - acquireStartTime).TotalMilliseconds;
+                                        Trace.Info($"[TIMING] Job message acquired successfully - End: {acquireEndTime:O}, Duration: {acquireDuration}ms");
                                     }
                                     else
                                     {
                                         var credsV2 = credMgr.LoadCredentials(allowAuthUrlV2: true);
                                         var runServer = HostContext.CreateService<IRunServer>();
+
+                                        // ADD TIMING: Connection start
+                                        var connectStartTime = DateTime.UtcNow;
+                                        Trace.Info($"[TIMING] Connecting to Run Service at {messageRef.RunServiceUrl} - Start: {connectStartTime:O}");
+
                                         await runServer.ConnectAsync(new Uri(messageRef.RunServiceUrl), credsV2);
+
+                                        var connectEndTime = DateTime.UtcNow;
+                                        var connectDuration = (connectEndTime - connectStartTime).TotalMilliseconds;
+                                        Trace.Info($"[TIMING] Connected to Run Service - End: {connectEndTime:O}, Duration: {connectDuration}ms");
+
                                         try
                                         {
+                                            // ADD TIMING: Job acquisition start
+                                            var acquireStartTime = DateTime.UtcNow;
+                                            Trace.Info($"[TIMING] Acquiring job message {messageRef.RunnerRequestId} - Start: {acquireStartTime:O}");
+
                                             jobRequestMessage = await runServer.GetJobMessageAsync(messageRef.RunnerRequestId, messageRef.BillingOwnerId, messageQueueLoopTokenSource.Token);
+
+                                            var acquireEndTime = DateTime.UtcNow;
+                                            var acquireDuration = (acquireEndTime - acquireStartTime).TotalMilliseconds;
+                                            Trace.Info($"[TIMING] Job message acquired successfully - End: {acquireEndTime:O}, Duration: {acquireDuration}ms");
+
                                             _acquireJobThrottler.Reset();
                                         }
                                         catch (Exception ex) when (
@@ -680,6 +717,8 @@ namespace GitHub.Runner.Listener
                                             ex is TaskOrchestrationJobAlreadyAcquiredException ||   // HTTP status 409
                                             ex is TaskOrchestrationJobUnprocessableException)       // HTTP status 422
                                         {
+                                            var errorTime = DateTime.UtcNow;
+                                            Trace.Info($"[TIMING] Job acquisition failed at {errorTime:O} - Message ID: {message.MessageId}, Error: {ex.Message}");
                                             Trace.Info($"Skipping message Job. {ex.Message}");
                                             await _acquireJobThrottler.IncrementAndWaitAsync(messageQueueLoopTokenSource.Token);
                                             continue;
